@@ -20,6 +20,7 @@ export function normalizeStore(raw) {
       n: Number.isInteger(l.n) && l.n >= 0 ? l.n : 0,
       at: Number.isFinite(l.at) ? l.at : null
     };
+    if (Number.isInteger(l.runs) && l.runs >= 1 && l.runs <= 8) out.last.runs = l.runs;
   }
   if (PATHS.includes(raw.path)) out.path = raw.path;
   out.pendingApply = raw.pendingApply === true;

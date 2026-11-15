@@ -24,6 +24,20 @@ test('serializeStore writes only the allowed fields and round-trips', () => {
   assert.deepEqual(normalizeStore(JSON.parse(txt)), { lang: 'zh', last: st.last, path: 'software', pendingApply: true, installed: false });
 });
 
+test('last.runs: valid 1..8 round-trips; junk values dropped; old record without runs still loads', () => {
+  for (const r of [1, 3, 8]) {
+    const rec = { lang: 'zh', last: { theta: 2.1, se: 0.4, n: 60, runs: r, at: 1760000000000 }, path: 'software', pendingApply: false, installed: false };
+    assert.deepEqual(normalizeStore(JSON.parse(serializeStore(rec))), rec);
+  }
+  for (const bad of [0, 9, 2.5, '3', -1, null, NaN, Infinity]) {
+    const out = normalizeStore({ last: { theta: 2.1, se: 0.4, n: 60, runs: bad, at: 5 } });
+    assert.equal('runs' in out.last, false, `bad runs ${String(bad)} should be dropped`);
+  }
+  const old = normalizeStore({ lang: 'en', last: { theta: -3.5, se: 0.8, n: 45, at: 1750000000000 }, path: null, pendingApply: false, installed: false });
+  assert.deepEqual(old.last, { theta: -3.5, se: 0.8, n: 45, at: 1750000000000 });
+  assert.equal('runs' in old.last, false);
+});
+
 test('verdictPath: unknown path is held to the stricter software standard', () => {
   assert.equal(verdictPath(null), 'software');
   assert.equal(verdictPath(undefined), 'software');

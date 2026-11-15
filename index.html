@@ -61,10 +61,20 @@
           </div>
           <div class="hud" id="hud" aria-hidden="true" hidden>
             <div class="hud-cell"><span class="hud-k" data-i18n="hudNow"></span><span class="hud-v" id="hudTheta">--</span></div>
+            <div class="hud-cell"><span class="hud-v" id="hudRound"></span></div>
+            <div class="hud-cell" id="hudSoFar" hidden><span class="hud-k" data-i18n="hudSoFar"></span><span class="hud-v" id="hudSoFarVal">--</span></div>
           </div>
         </div>
         <div class="pad-controls">
           <p id="padStatus" class="status" role="status" aria-live="polite"></p>
+        </div>
+        <div id="roundBox" class="round-box" hidden>
+          <p id="roundDone" class="round-done"></p>
+          <p id="roundNext" class="round-next"></p>
+          <p class="small-note" data-i18n="roundWhy"></p>
+          <div class="round-actions">
+            <button id="btnUseNow" class="btn small ghost" type="button" data-i18n="btnUseNow" disabled></button>
+          </div>
         </div>
         <p id="accelWarn" class="notice warn" role="note" hidden data-i18n="accelWarn"></p>
       </div>
@@ -84,6 +94,7 @@
         <p class="readout"><span id="rdTheta" class="rd-theta">--</span><span id="rdSe" class="rd-se"></span></p>
         <p id="rdSentence" class="sentence"></p>
         <p id="rdConf" class="conf"></p>
+        <p id="roundNote" class="small-note" hidden></p>
         <p id="rdSmall" class="small-note" data-i18n="smallNote"></p>
         <ul id="rdWarnings" class="warnings"></ul>
 
@@ -105,6 +116,17 @@
 
         <details class="stats" id="statsBox">
           <summary data-i18n="statsTitle"></summary>
+          <table id="roundTable" class="round-table" hidden>
+            <thead>
+              <tr>
+                <th data-i18n="thRun"></th>
+                <th data-i18n="thAngle"></th>
+                <th data-i18n="thSe"></th>
+                <th data-i18n="thStrokes"></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
           <dl id="statsList" class="stat-list"></dl>
           <div class="hist-wrap">
             <p class="hist-title" data-i18n="histTitle"></p>

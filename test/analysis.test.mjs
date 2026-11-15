@@ -121,7 +121,8 @@ for (const theta of [5, -3, 0]) {
       assert.ok(res.n >= 70, `kept ${res.n} strokes`);
       assert.ok(Math.abs(res.median - theta) < 0.3, `seed ${seed}: median ${res.median}`);
       assert.ok(Math.abs(res.weightedMedian - theta) < 0.4, `seed ${seed}: weightedMedian ${res.weightedMedian}`);
-      assert.ok(Math.abs(res.se - 1.2533 * res.std / Math.sqrt(res.n)) < 1e-12);
+      assert.ok(Math.abs(res.seNaive - 1.2533 * res.std / Math.sqrt(res.n)) < 1e-12);
+      assert.ok(res.se >= res.seNaive);
       assert.ok(res.se < 0.6);
       assert.equal(res.confidence, 'high');
       assert.ok(Math.abs(res.pca - theta) < 0.6, `pca ${res.pca}`);
@@ -275,18 +276,269 @@ test('isShaky: se > 1, std > 5, n < 20 or right/left gap > 4 deg flags the resul
   assert.equal(A.isShaky({ median: null, n: 0, se: 0, std: 0 }), false);            // nothing measured: no note
 });
 
-test('capture export: CSV header t,dx,dy,device; seconds relative to the first sample; integer dx/dy', () => {
-  const s = [{ t: 1000.5, dx: 3, dy: -1 }, { t: 1008.5, dx: -2.4, dy: 0 }, { t: 2500.5, dx: 1, dy: 7 }];
+test('capture export: CSV header t,dx,dy,device,run; seconds relative to the first sample; integer dx/dy; run defaults to 1', () => {
+  const s = [{ t: 1000.5, dx: 3, dy: -1 }, { t: 1008.5, dx: -2.4, dy: 0, run: 2 }, { t: 2500.5, dx: 1, dy: 7, run: 3 }];
   const lines = A.capturesToCsv(s, true).trimEnd().split('\n');
-  assert.equal(lines[0], 't,dx,dy,device');
+  assert.equal(lines[0], 't,dx,dy,device,run');
   assert.equal(lines.length, 4);
-  assert.equal(lines[1], '0.000000,3,-1,browser-unadjusted');
-  assert.equal(lines[2], '0.008000,-2,0,browser-unadjusted');
-  assert.equal(lines[3], '1.500000,1,7,browser-unadjusted');
-  assert.ok(A.capturesToCsv(s, false).includes(',browser-adjusted'));
-  assert.ok(A.capturesToCsv(s, null).includes(',browser-adjusted'));
-  assert.equal(A.capturesToCsv([], true), 't,dx,dy,device\n');
+  assert.equal(lines[1], '0.000000,3,-1,browser-unadjusted,1');
+  assert.equal(lines[2], '0.008000,-2,0,browser-unadjusted,2');
+  assert.equal(lines[3], '1.500000,1,7,browser-unadjusted,3');
+  assert.ok(A.capturesToCsv(s, false).includes(',browser-adjusted,1'));
+  assert.ok(A.capturesToCsv(s, null).includes(',browser-adjusted,1'));
+  assert.equal(A.capturesToCsv([], true), 't,dx,dy,device,run\n');
   assert.equal(A.captureSeconds(s), 1.5);
   assert.equal(A.captureSeconds([]), 0);
   assert.equal(A.captureFilename(new Date(2026, 9, 5, 7, 8, 9)), 'mousecal-capture-20261005-070809.csv');
+});
+
+// ------------------------------------------------ honest SE & multi-round
+function strokeAt(i, angle, len = 1000) {
+  const t0 = i * 1000 / 7, t1 = t0 + 100;
+  const dir = i % 2 === 0 ? 'right' : 'left';
+  const sgn = dir === 'right' ? 1 : -1;
+  const rad = angle * Math.PI / 180;
+  return { t0, t1, dx: sgn * len * Math.cos(rad), dy: -sgn * len * Math.sin(rad), len, angle, dir };
+}
+
+function ar1Strokes(r, { trueTheta = 5, n = 70, phi = 0.77, sd = 4.4 } = {}) {
+  const innov = sd * Math.sqrt(1 - phi * phi);
+  const out = new Array(n);
+  let x = sd * gauss(r);
+  out[0] = strokeAt(0, A.fold(trueTheta + x));
+  for (let i = 1; i < n; i++) {
+    x = phi * x + innov * gauss(r);
+    out[i] = strokeAt(i, A.fold(trueTheta + x));
+  }
+  return out;
+}
+
+test('blockSe: null with fewer than 3 kept blocks, matches hand-computed value otherwise', () => {
+  assert.equal(A.blockSe([]), null);
+  // 2 full blocks (t0 in [0, 2000) and [2000, 4000)) + 1 undersized block (only 2 strokes at [4000, 6000)) -> < 3 kept blocks
+  const tooFew = [
+    strokeAt(0, 1), { ...strokeAt(1, 2), t0: 500 }, { ...strokeAt(2, 3), t0: 1000 },
+    { ...strokeAt(3, 4), t0: 2000 }, { ...strokeAt(4, 5), t0: 2500 }, { ...strokeAt(5, 6), t0: 3000 },
+    { ...strokeAt(6, 7), t0: 4000 }, { ...strokeAt(7, 8), t0: 4500 }
+  ];
+  assert.equal(A.blockSe(tooFew), null);
+
+  // Hand calculation (blockMs = 2000, blockMinStrokes = 3, blockMinBlocks = 3):
+  //   block 0 (t0 = 0, 500, 1000):        angles [2, 4, 6]   -> median = 4
+  //   block 1 (t0 = 2000, 2500, 3000):    angles [5, 7, 9]   -> median = 7
+  //   block 2 (t0 = 4000, 4500):          angles [50, 60]    -> 2 strokes < 3, skipped
+  //   block 3 (t0 = 6000, 6500, 7000):    angles [8, 10, 12] -> median = 10
+  // kept block medians = [4, 7, 10], mean = 7
+  // stdev = sqrt(((4-7)^2 + (7-7)^2 + (10-7)^2) / (3 - 1)) = sqrt((9 + 0 + 9) / 2) = 3
+  // blockSe = 3 / sqrt(3) = sqrt(3)
+  const fixed = [
+    { ...strokeAt(0, 2), t0: 0 }, { ...strokeAt(1, 4), t0: 500 }, { ...strokeAt(2, 6), t0: 1000 },
+    { ...strokeAt(3, 5), t0: 2000 }, { ...strokeAt(4, 7), t0: 2500 }, { ...strokeAt(5, 9), t0: 3000 },
+    { ...strokeAt(6, 50), t0: 4000 }, { ...strokeAt(7, 60), t0: 4500 },
+    { ...strokeAt(8, 8), t0: 6000 }, { ...strokeAt(9, 10), t0: 6500 }, { ...strokeAt(10, 12), t0: 7000 }
+  ];
+  assert.ok(Math.abs(A.blockSe(fixed) - Math.sqrt(3)) < 1e-12);
+  // options override + summarize integration (seBlock drives se & confidence when > seNaive)
+  assert.equal(A.blockSe(fixed, { blockMinBlocks: 4 }), null);
+  const sum = A.summarize(fixed);
+  assert.ok(Math.abs(sum.seBlock - Math.sqrt(3)) < 1e-12);
+  assert.equal(sum.se, Math.max(sum.seNaive, sum.seBlock));
+  assert.equal(sum.confidence, A.confidenceLabel(sum.se, sum.n));
+  const empty = A.summarize([]);
+  assert.equal(empty.seNaive, 0);
+  assert.equal(empty.seBlock, null);
+  assert.equal(empty.se, 0);
+  // short capture (< 3 blocks): seBlock is null and se falls back to seNaive
+  const shortRes = A.summarize(tooFew);
+  assert.equal(shortRes.seBlock, null);
+  assert.equal(shortRes.se, shortRes.seNaive);
+  // named exports also appear on default api export
+  for (const k of ['blockSe', 'combineRuns', 'sessionResult', 'RUNS']) {
+    assert.equal(A.default[k], A[k]);
+  }
+});
+
+test('AR(1) Monte Carlo (phi=0.77, sd=4.4, 70 strokes, 500 runs): se matches empirical sd within +-35%, seNaive is < 60%', () => {
+  const r = rng(101);
+  const medians = [], ses = [], seNaives = [];
+  for (let run = 0; run < 500; run++) {
+    const res = A.summarize(ar1Strokes(r, { trueTheta: 5, n: 70, phi: 0.77, sd: 4.4 }));
+    medians.push(res.median);
+    ses.push(res.se);
+    seNaives.push(res.seNaive);
+  }
+  const empSd = A.stdev(medians);
+  const meanSe = A.mean(ses);
+  const meanNaive = A.mean(seNaives);
+  assert.ok(Math.abs(meanSe - empSd) / empSd <= 0.35, `meanSe=${meanSe}, empSd=${empSd}, ratio=${meanSe / empSd}`);
+  assert.ok(meanNaive < 0.6 * empSd, `meanNaive=${meanNaive}, empSd=${empSd}, ratio=${meanNaive / empSd}`);
+});
+
+test('independent Monte Carlo (phi=0, sd=4.4, 70 strokes, 500 runs): se matches empirical sd within +-35%', () => {
+  const r = rng(202);
+  const medians = [], ses = [];
+  for (let run = 0; run < 500; run++) {
+    const res = A.summarize(ar1Strokes(r, { trueTheta: 5, n: 70, phi: 0, sd: 4.4 }));
+    medians.push(res.median);
+    ses.push(res.se);
+  }
+  const empSd = A.stdev(medians);
+  const meanSe = A.mean(ses);
+  assert.ok(Math.abs(meanSe - empSd) / empSd <= 0.35, `meanSe=${meanSe}, empSd=${empSd}, ratio=${meanSe / empSd}`);
+});
+
+test('real capture: seBlock is between 0.8 and 1.6 and seNaive < 0.6', { skip: !existsSync(csv) && 'no sample CSV' }, () => {
+  const res = A.analyze(loadCsv());
+  assert.ok(res.seBlock >= 0.8 && res.seBlock <= 1.6, `seBlock=${res.seBlock}`);
+  assert.ok(res.seNaive < 0.6, `seNaive=${res.seNaive}`);
+});
+
+test('combineRuns: k=0..3, identical rounds at k=2 not done, exact formula check, between > within, atMax', () => {
+  assert.deepEqual(A.combineRuns([]), {
+    k: 0, theta: null, between: 0, within: null, se: null, spread: 0, canStop: false, done: false, atMax: false
+  });
+
+  const c1 = A.combineRuns([{ median: 5, se: 0.2, n: 50 }]);
+  assert.deepEqual(c1, {
+    k: 1, theta: 5, between: 0, within: 0.2, se: 0.2, spread: 0, canStop: false, done: false, atMax: false
+  });
+
+  // k=2 identical rounds with tiny se still cannot stop (done=false)
+  const c2 = A.combineRuns([{ median: 8, se: 0.1, n: 50 }, { median: 8, se: 0.1, n: 50 }]);
+  assert.equal(c2.k, 2);
+  assert.equal(c2.theta, 8);
+  assert.equal(c2.between, 0);
+  assert.ok(Math.abs(c2.within - 0.1) < 1e-12);
+  assert.ok(Math.abs(c2.se - Math.sqrt(0.01 / 2)) < 1e-12);
+  assert.equal(c2.spread, 0);
+  assert.equal(c2.canStop, false);
+  assert.equal(c2.done, false);
+  assert.equal(c2.atMax, false);
+
+  // k=3 with medians {8.0, 8.2, 7.9} and se 0.3 each
+  const c3 = A.combineRuns([
+    { median: 8.0, se: 0.3, n: 50 },
+    { median: 8.2, se: 0.3, n: 50 },
+    { median: 7.9, se: 0.3, n: 50 }
+  ]);
+  const expBetween = A.stdev([8.0, 8.2, 7.9]);
+  const expSe = Math.sqrt(Math.max(expBetween * expBetween, 0.09) / 3);
+  assert.equal(c3.k, 3);
+  assert.ok(Math.abs(c3.theta - (8.0 + 8.2 + 7.9) / 3) < 1e-12);
+  assert.ok(Math.abs(c3.between - expBetween) < 1e-12);
+  assert.ok(Math.abs(c3.within - 0.3) < 1e-12);
+  assert.ok(Math.abs(c3.se - expSe) < 1e-12);
+  assert.ok(Math.abs(c3.spread - 0.3) < 1e-12);
+  assert.equal(c3.canStop, true);
+  assert.equal(c3.done, true);
+  assert.equal(c3.atMax, false);
+
+  // between > within: se follows between
+  const cBet = A.combineRuns([
+    { median: 6, se: 0.2, n: 50 },
+    { median: 8, se: 0.2, n: 50 },
+    { median: 10, se: 0.2, n: 50 }
+  ]);
+  assert.equal(cBet.between, 2);
+  assert.ok(Math.abs(cBet.within - 0.2) < 1e-12);
+  assert.ok(Math.abs(cBet.se - 2 / Math.sqrt(3)) < 1e-12);
+  assert.equal(cBet.spread, 4);
+  assert.equal(cBet.done, false);
+
+  // atMax: false at 7, true at 8
+  const mk = (k) => Array.from({ length: k }, () => ({ median: 5, se: 0.8, n: 50 }));
+  assert.equal(A.combineRuns(mk(7)).atMax, false);
+  assert.equal(A.combineRuns(mk(8)).atMax, true);
+
+  // accepts analyzeTimed() results directly
+  const t1 = A.analyzeTimed(synth({ theta: 5, seed: 1 }), 20000);
+  const t2 = A.analyzeTimed(synth({ theta: 5, seed: 2 }), 20000);
+  const t3 = A.analyzeTimed(synth({ theta: 5, seed: 3 }), 20000);
+  const ct = A.combineRuns([t1, t2, t3]);
+  assert.equal(ct.k, 3);
+  assert.equal(ct.canStop, true);
+});
+
+test('session Monte Carlo (500 sessions, AR(1) + grip sd 1.0): >= 90% coverage within 2*se, mean rounds in [3, 8]', () => {
+  const r = rng(303);
+  const trueTheta = 5;
+  let covered = 0, totalRounds = 0;
+  for (let s = 0; s < 500; s++) {
+    const rounds = [];
+    let comb;
+    do {
+      const grip = gauss(r) * 1.0;
+      rounds.push(A.summarize(ar1Strokes(r, { trueTheta: trueTheta + grip, n: 70, phi: 0.77, sd: 4.4 })));
+      comb = A.combineRuns(rounds);
+    } while (!comb.done && !comb.atMax);
+    if (Math.abs(comb.theta - trueTheta) <= 2 * comb.se) covered++;
+    totalRounds += comb.k;
+  }
+  const coverage = covered / 500;
+  const meanRounds = totalRounds / 500;
+  assert.ok(coverage >= 0.9, `coverage=${coverage}`);
+  assert.ok(meanRounds >= 3 && meanRounds <= 8, `meanRounds=${meanRounds}`);
+});
+
+test('sessionResult: matches summarize() keys, combines median/se/n/runs/combined, centres hist', () => {
+  const r = rng(404);
+  const r1 = A.summarize(ar1Strokes(r, { trueTheta: 4, n: 30, phi: 0, sd: 2 }));
+  const r2 = A.summarize(ar1Strokes(r, { trueTheta: 6, n: 25, phi: 0, sd: 2 }));
+  const r3 = A.summarize(ar1Strokes(r, { trueTheta: 14, n: 35, phi: 0, sd: 2 }));
+  const sr = A.sessionResult([r1, r2, r3]);
+  const baseKeys = Object.keys(A.summarize([])).sort();
+  for (const k of baseKeys) assert.ok(k in sr, `missing key ${k}`);
+  assert.equal(sr.n, r1.n + r2.n + r3.n);
+  assert.equal(sr.strokes.length, sr.n);
+  assert.deepEqual(sr.strokes, r1.strokes.concat(r2.strokes, r3.strokes));
+  const exp = A.combineRuns([r1, r2, r3]);
+  assert.deepEqual(sr.combined, exp);
+  assert.equal(sr.median, exp.theta);
+  assert.equal(sr.se, exp.se);
+  assert.equal(sr.confidence, A.confidenceLabel(sr.se, sr.n));
+  assert.equal(sr.runs.length, 3);
+  assert.deepEqual(sr.runs, [r1, r2, r3].map((x) => ({ median: x.median, se: x.se, n: x.n })));
+  assert.equal(sr.hist.counts.reduce((a, b) => a + b, 0), sr.n);
+  assert.ok(sr.hist.lo <= sr.median && sr.hist.lo + sr.hist.counts.length * sr.hist.binDeg >= sr.median);
+
+  const empty = A.sessionResult([]);
+  for (const k of baseKeys) assert.ok(k in empty, `empty missing key ${k}`);
+  assert.equal(empty.n, 0);
+  assert.equal(empty.median, null);
+  assert.deepEqual(empty.runs, []);
+  assert.deepEqual(empty.combined, A.combineRuns([]));
+
+  // histogram must centre on combined median (5.33), not pooled median (10)
+  const b1 = A.summarize(Array.from({ length: 20 }, (_, i) => strokeAt(i, 2)));
+  const b2 = A.summarize(Array.from({ length: 20 }, (_, i) => strokeAt(i, 4)));
+  const b3 = A.summarize(Array.from({ length: 80 }, (_, i) => strokeAt(i, 10)));
+  const srCentred = A.sessionResult([b1, b2, b3]);
+  assert.ok(srCentred.hist.lo <= Math.floor(srCentred.median - 6));
+  // options pass through
+  assert.equal(A.sessionResult([b1, b2, b3], { minStrokes: 1000 }).confidence, 'insufficient');
+});
+
+test('isShaky (session): checks !combined.done, spread > 4, and right/left gap > 4', () => {
+  const ok = {
+    median: 8, n: 150, se: 0.3, std: 6,
+    rightMedian: 8.5, leftMedian: 7.5,
+    combined: { k: 3, theta: 8, between: 0.2, within: 0.3, se: 0.3, spread: 2, canStop: true, done: true, atMax: false }
+  };
+  assert.equal(A.isShaky(ok), false); // std > 5 alone does not flag a finished session
+  assert.equal(A.isShaky({ ...ok, combined: { ...ok.combined, done: false } }), true);
+  assert.equal(A.isShaky({ ...ok, combined: { ...ok.combined, spread: 4 } }), false);
+  assert.equal(A.isShaky({ ...ok, combined: { ...ok.combined, spread: 4.01 } }), true);
+  assert.equal(A.isShaky({ ...ok, rightMedian: 10, leftMedian: 6 }), false);
+  assert.equal(A.isShaky({ ...ok, rightMedian: 10.1, leftMedian: 6 }), true);
+  assert.equal(A.isShaky({ ...ok, rightMedian: null, leftMedian: null }), false);
+  assert.equal(A.isShaky({ ...ok, median: null }), false);
+  assert.equal(A.isShaky(A.sessionResult([])), false);
+  // single-round summarize() feeds isShaky using the new res.se (even when seNaive <= 1)
+  const blockShaky = A.summarize([
+    ...Array.from({ length: 10 }, (_, i) => ({ ...strokeAt(i, 2), t0: i * 100 })),
+    ...Array.from({ length: 10 }, (_, i) => ({ ...strokeAt(10 + i, 5), t0: 2000 + i * 100 })),
+    ...Array.from({ length: 10 }, (_, i) => ({ ...strokeAt(20 + i, 8), t0: 4000 + i * 100 }))
+  ]);
+  assert.ok(blockShaky.seNaive < 1 && blockShaky.se > 1);
+  assert.equal(A.isShaky(blockShaky), true);
 });

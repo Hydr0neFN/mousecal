@@ -252,7 +252,8 @@ test('shaky note: gentle hint with a re-measure button, driven by isShaky, never
   const html = read('index.html'), app = read('app.js');
   assert.ok(html.includes('id="shakyBox"') && html.includes('id="btnShaky"'));
   assert.ok(/A\.isShaky\(/.test(app) && app.includes("'btnShaky'"));
-  assert.equal(STRINGS.zh.shakyNote, '這次每次揮動的差異比較大，數字可能不太準。');
+  assert.equal(STRINGS.zh.shakyNote, '每次揮動或每一輪的結果落差比較大，數字可能不太準。');
+  assert.ok(/swipes or the rounds/i.test(STRINGS.en.shakyNote));
   assert.equal(STRINGS.zh.btnShakyRemeasure, '再量一次（建議）');
   assert.ok(!/btnApply'\)\.disabled\s*=.*isShaky/.test(app));
 });
@@ -340,4 +341,24 @@ test("a returning visitor sees last time's result and the fix section again, mar
   assert.ok(/const has = !!S\.result;/.test(app));
   const fn = /function savedResult[\s\S]*?\n\}\n/.exec(app)[0];
   assert.ok(/median: l\.theta/.test(fn) && /n: l\.n/.test(fn) && /se: /.test(fn));
+  assert.ok(/!l\.runs/.test(fn) && /'low'/.test(fn), 'old record without runs gets low confidence');
+});
+
+test('multi-round session: new element ids, i18n keys, and single finishSession path', () => {
+  const html = read('index.html'), app = read('app.js');
+  for (const id of ['roundBox', 'btnUseNow', 'hudRound', 'hudSoFar', 'roundTable', 'roundNote']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html lacks id=${id}`);
+  }
+  for (const id of ['roundBox', 'hudSoFar', 'roundTable', 'roundNote']) {
+    assert.ok(new RegExp(`id="${id}"[^>]*hidden`).test(html), `${id} should start hidden`);
+  }
+  assert.ok(/id="btnUseNow"[^>]*disabled/.test(html), 'btnUseNow should start disabled');
+  const keys = ['roundDone', 'roundNext', 'roundWhy', 'btnUseNow', 'roundAuto', 'roundMax', 'hudRound', 'hudSoFar', 'thRun', 'thAngle', 'thSe', 'thStrokes'];
+  for (const lang of ['zh', 'en']) {
+    for (const k of keys) assert.ok(typeof STRINGS[lang][k] === 'string' && STRINGS[lang][k].length > 0, `${lang}.${k}`);
+  }
+  assert.equal((app.match(/A\.sessionResult\(/g) || []).length, 1);
+  assert.ok(/function finishSession\([\s\S]*A\.sessionResult\(S\.runs\)/.test(app));
+  const endFn = /function endMeasure\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
+  assert.ok(/A\.combineRuns\(S\.runs\)/.test(endFn) && !/\bsave\(\)/.test(endFn), 'intermediate rounds do not call save()');
 });

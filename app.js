@@ -19,16 +19,18 @@ const S = {
   mode: 'measure',         // 'measure' | 'remeasure'
   path: null,              // 'software' | 'physical' | null (unknown)
   before: null,            // { theta } what the re-measure is compared with
-  last: null,              // { theta, se, n, at } last valid measurement (per-browser convenience only)
+  last: null,              // { theta, se, n, runs, at } last valid measurement (per-browser convenience only)
   pendingApply: false,     // the user started a fix and has not re-measured yet
   installed: false,        // a re-measure after an apply passed in this browser once (only softens a hint)
   attempt: null,           // { n } latest measurement that was too short to count
+  session: 'idle',         // 'idle' | 'open'
+  runs: [],                // analyzeTimed() results for the current session; memory only
   finePointer: true,
   measuring: false,
   phase: 'idle',           // 'ready' (locked, waiting for movement) | 'run' | 'extend'
   firstT: 0, endAt: 0, endT: 0, extended: false,
   samples: [],
-  capture: null,           // { samples, events, unadjusted } raw data of the last run; memory only, never stored
+  capture: null,           // { samples, events, unadjusted } raw data of all rounds in the session; memory only, never stored
   trail: [],
   px: 0, py: 0,
   unadjusted: null,        // true / false once a lock was granted
@@ -89,7 +91,7 @@ function savedResult(l) {
   const res = {
     median: l.theta, weightedMedian: null, mean: null, std: null, pca: null, n: l.n, se: se == null ? 0 : se,
     rightMedian: null, leftMedian: null, rightN: 0, leftN: 0, lrDiff: null,
-    confidence: se == null ? 'low' : A.confidenceLabel(se, l.n), warnings: [], strokes: [], hist: null
+    confidence: !l.runs || se == null ? 'low' : A.confidenceLabel(se, l.n), warnings: [], strokes: [], hist: null
   };
   return { res, source: 'saved', remeasured: false };
 }
@@ -243,6 +245,17 @@ function renderResult() {
   conf.textContent = res.confidence === 'insufficient'
     ? t('confInsufficient', { n: res.n, need: A.DEFAULTS.minStrokes })
     : t({ high: 'confHigh', medium: 'confMedium', low: 'confLow' }[res.confidence]);
+  const c = res.combined, rn = $('roundNote');
+  if (!isSaved() && c && c.done) {
+    rn.hidden = false;
+    rn.textContent = t('roundAuto', { k: c.k });
+  } else if (!isSaved() && c && c.atMax && !c.done) {
+    rn.hidden = false;
+    rn.textContent = t('roundMax', { k: c.k, se: num(c.se != null ? c.se : res.se, 1) });
+  } else {
+    rn.hidden = true;
+    rn.textContent = '';
+  }
 
   const w = $('rdWarnings');
   w.replaceChildren();
@@ -259,7 +272,22 @@ function renderResult() {
 function renderStats(res) {
   const c = S.capture;
   $('btnDownloadCsv').disabled = !c;
-  $('csvInfo').textContent = c ? t('csvInfo', { n: c.events, s: num(A.captureSeconds(c.samples)) }) : t('csvNone');
+  $('csvInfo').textContent = c ? t('csvInfo', { n: c.events, s: num(c.seconds) }) : t('csvNone');
+  const tbl = $('roundTable'), tbody = tbl.querySelector('tbody');
+  tbody.replaceChildren();
+  const runs = !isSaved() && Array.isArray(res.runs) && res.runs.length > 1 ? res.runs : null;
+  tbl.hidden = !runs;
+  if (runs) {
+    runs.forEach((r, i) => {
+      const tr = document.createElement('tr');
+      for (const txt of [String(i + 1), signed(r.median, 2) + '°', '±' + num(r.se, 2) + '°', String(r.n)]) {
+        const td = document.createElement('td');
+        td.textContent = txt;
+        tr.append(td);
+      }
+      tbody.append(tr);
+    });
+  }
   const dl = $('statsList');
   dl.replaceChildren();
   const rows = [
@@ -372,6 +400,23 @@ function renderWelcome() {
   $('welcomeText').textContent = t(date ? 'welcomeBack' : 'welcomeBackNoDate', { theta: signed(l.theta), date });
 }
 
+function renderRoundBox() {
+  const box = $('roundBox');
+  const show = S.session === 'open' && S.runs.length > 0 && !S.measuring;
+  box.hidden = !show;
+  if (!show) return;
+  const c = A.combineRuns(S.runs);
+  const last = S.runs[S.runs.length - 1];
+  $('roundDone').textContent = t('roundDone', {
+    k: c.k,
+    a: signed(last.median, 1),
+    theta: signed(c.theta, 1),
+    se: num(c.se, 1)
+  });
+  $('roundNext').textContent = t('roundNext', { k: c.k + 1 });
+  $('btnUseNow').disabled = !c.canStop || S.measuring;
+}
+
 function renderAll() {
   applyI18n();
   const has = !!S.result;
@@ -380,15 +425,20 @@ function renderAll() {
   renderBar();
   renderSteps();
   renderBanner();
+  renderRoundBox();
+  if (S.measuring) $('hudRound').textContent = t('hudRound', { k: S.runs.length + 1 });
   if (has) { renderResult(); renderFix(); }
   else for (const id of REMEASURE_BTNS) $(id).disabled = S.measuring;
   $('accelWarn').hidden = S.unadjusted !== false;
   if (!S.measuring) {
     const r = S.result;
+    const inOpen = S.session === 'open';
     $('padStatus').textContent = S.attempt
       ? t('statusNeedMore', { n: S.attempt.n, need: A.DEFAULTS.minStrokes })
-      : r && !isSaved() ? t('statusDone', { n: r.res.n }) : t('statusIdle');
-    document.querySelector('.pad-cta').textContent = t(r && !isSaved() ? 'padIdleDone' : 'padIdle');
+      : inOpen
+        ? (S.runs.length ? t('statusDone', { n: S.runs[S.runs.length - 1].n }) : t('statusIdle'))
+        : r && !isSaved() ? t('statusDone', { n: r.res.n }) : t('statusIdle');
+    document.querySelector('.pad-cta').textContent = t(!inOpen && r && !isSaved() ? 'padIdleDone' : 'padIdle');
   }
   drawPad();
 }
@@ -583,19 +633,22 @@ function drawPad() {
       ctx.beginPath(); ctx.arc(cx + (last.x - mx) * k, cy + (last.y - my) * k, 4, 0, 7); ctx.fill();
     }
     drawTimer(ctx, w, h, now, { ink, ink2, rule, needle });
-  } else if (S.result && S.result.res.strokes.length) {
-    // fan of every stroke (flipped to point right so the angle is what you see) + the median line
-    const strokes = S.result.res.strokes;
-    const maxLen = Math.max(...strokes.map((s) => s.len));
-    const k = (w * 0.8) / maxLen;
-    ctx.lineWidth = 1.5; ctx.strokeStyle = needle; ctx.globalAlpha = 0.22;
-    for (const s of strokes) {
-      const sx = s.dx * k / 2, sy = s.dy * k / 2;
-      ctx.beginPath(); ctx.moveTo(cx - sx, cy - sy); ctx.lineTo(cx + sx, cy + sy); ctx.stroke();
+  } else {
+    const padRes = S.session === 'open' && S.runs.length ? S.runs[S.runs.length - 1] : S.result && S.result.res;
+    if (padRes && padRes.strokes.length) {
+      // fan of every stroke (flipped to point right so the angle is what you see) + the median line
+      const strokes = padRes.strokes;
+      const maxLen = Math.max(...strokes.map((s) => s.len));
+      const k = (w * 0.8) / maxLen;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = needle; ctx.globalAlpha = 0.22;
+      for (const s of strokes) {
+        const sx = s.dx * k / 2, sy = s.dy * k / 2;
+        ctx.beginPath(); ctx.moveTo(cx - sx, cy - sy); ctx.lineTo(cx + sx, cy + sy); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.lineWidth = 3;
+      const m = padRes.median * Math.PI / 180, L = w * 0.4;
+      ctx.beginPath(); ctx.moveTo(cx - Math.cos(m) * L, cy + Math.sin(m) * L); ctx.lineTo(cx + Math.cos(m) * L, cy - Math.sin(m) * L); ctx.stroke();
     }
-    ctx.globalAlpha = 1; ctx.lineWidth = 3;
-    const m = S.result.res.median * Math.PI / 180, L = w * 0.4;
-    ctx.beginPath(); ctx.moveTo(cx - Math.cos(m) * L, cy + Math.sin(m) * L); ctx.lineTo(cx + Math.cos(m) * L, cy - Math.sin(m) * L); ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
@@ -673,17 +726,45 @@ function onLockChange() {
   else if (!locked && S.measuring) endMeasure();
 }
 
+function clearSession() {
+  S.session = 'idle';
+  S.runs = [];
+  S.attempt = null;
+}
+
+function startSession() {
+  clearSession();
+  S.session = 'open';
+}
+
+function renderHud() {
+  const hud = $('hud');
+  hud.hidden = !S.measuring;
+  if (!S.measuring) return;
+  $('hudTheta').textContent = '--';
+  $('hudRound').textContent = t('hudRound', { k: S.runs.length + 1 });
+  const sf = $('hudSoFar');
+  if (S.runs.length >= 1) {
+    const c = A.combineRuns(S.runs);
+    sf.hidden = false;
+    $('hudSoFarVal').textContent = c.theta == null ? '--' : signed(c.theta) + '°';
+  } else {
+    sf.hidden = true;
+    $('hudSoFarVal').textContent = '--';
+  }
+}
+
 // Locked: show "get ready"; the countdown starts on the FIRST movement (see onMove).
 function beginMeasure() {
+  if (S.session === 'idle') startSession();
   S.measuring = true;
   S.phase = 'ready'; S.extended = false; S.firstT = 0; S.endAt = 0; S.endT = 0; S.liveN = 0;
   S.samples = []; S.events = 0; S.trail = []; S.px = 0; S.py = 0; S.viewScale = 0;
   S.attempt = null;
   document.querySelector('.pad-frame').classList.add('locked');
-  $('hud').hidden = false;
-  $('hudTheta').textContent = '--';
+  renderHud();
   for (const id of REMEASURE_BTNS) $(id).disabled = true;
-  renderBar(); renderWelcome();
+  renderBar(); renderWelcome(); renderRoundBox();
   setStatus(t('statusReady'));
   document.addEventListener('mousemove', onMove);
   timers.live = setInterval(tick, 100);
@@ -730,6 +811,37 @@ function tick() {
   }
 }
 
+function appendCapture(runNum) {
+  const tagged = S.samples.map((s) => ({ t: s.t, dx: s.dx, dy: s.dy, run: runNum }));
+  // round 1 replaces the previous session's capture; later rounds add to it
+  const prev = runNum > 1 ? S.capture : null;
+  S.capture = {
+    samples: prev ? prev.samples.concat(tagged) : tagged,
+    events: (prev ? prev.events : 0) + S.events,
+    seconds: (prev ? prev.seconds : 0) + A.captureSeconds(tagged),
+    unadjusted: (prev ? prev.unadjusted : true) && S.unadjusted === true
+  };
+}
+
+function finishSession() {
+  const res = A.sessionResult(S.runs);
+  const k = S.runs.length;
+  const prev = S.last;
+  if (S.mode === 'remeasure' && !S.before && prev) S.before = { theta: prev.theta };
+  const remeasured = S.mode === 'remeasure';
+  S.result = { res, source: 'measured', remeasured };
+  S.attempt = null;
+  S.last = { theta: res.median, se: res.se, n: res.n, runs: k, at: Date.now() };
+  S.pendingApply = false;
+  S.installed = installedAfter(S.installed, { remeasured, path: S.path, pass: A.verdict(res.median, verdictPath(S.path)) === 'pass' });
+  if (!remeasured) S.before = { theta: res.median };
+  S.session = 'idle';
+  save();
+  renderAll();
+  const target = $('result');
+  if (target && target.scrollIntoView) target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+}
+
 function endMeasure() {
   S.measuring = false;
   clearInterval(timers.live);
@@ -739,26 +851,22 @@ function endMeasure() {
   const endT = S.endT || performance.now();
   S.phase = 'idle';
 
-  S.capture = { samples: S.samples.slice(), events: S.events, unadjusted: S.unadjusted === true };
   const res = scoreAt(endT);
-  if (res.confidence !== 'insufficient') {
-    const prev = S.last;
-    if (S.mode === 'remeasure' && !S.before && prev) S.before = { theta: prev.theta };
-    const remeasured = S.mode === 'remeasure';
-    S.result = { res, source: 'measured', remeasured };
-    S.attempt = null;
-    S.last = { theta: res.median, se: res.se, n: res.n, at: Date.now() };
-    S.pendingApply = false;
-    S.installed = installedAfter(S.installed, { remeasured, path: S.path, pass: A.verdict(res.median, verdictPath(S.path)) === 'pass' });
-    if (!remeasured) S.before = { theta: res.median };
-  } else {
+  if (res.confidence === 'insufficient') {
     S.attempt = { n: res.n };
+    renderAll();
+    return;
   }
-  save();
+
+  S.attempt = null;
+  S.runs.push(res);
+  appendCapture(S.runs.length);
+  const c = A.combineRuns(S.runs);
+  if (c.done || c.atMax) {
+    finishSession();
+    return;
+  }
   renderAll();
-  if (S.attempt) return;
-  const target = $('result');
-  if (target && target.scrollIntoView) target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
 }
 
 // --------------------------------------------------------------- remeasure
@@ -766,6 +874,7 @@ function endMeasure() {
 // and the "get ready" phase waits for the first movement before any clock runs.
 function startRemeasure(path) {
   if (S.measuring) return;
+  startSession();
   S.mode = 'remeasure';
   if (path) S.path = path;
   if (S.result) S.result.remeasured = false; // the next measurement is the one that counts
@@ -783,8 +892,10 @@ function startRemeasure(path) {
 function restartFresh() {
   if (S.measuring) return;
   clearStore();
+  clearSession();
+  S.capture = null;
   S.last = null; S.path = null; S.pendingApply = false; S.installed = false;
-  S.before = null; S.result = null; S.attempt = null; S.mode = 'measure';
+  S.before = null; S.result = null; S.mode = 'measure';
   renderAll();
 }
 
@@ -823,8 +934,19 @@ function init() {
   if (typeof padCanvas().requestPointerLock !== 'function') $('noLockNotice').hidden = false;
 
   const pad = padCanvas();
-  pad.addEventListener('click', () => { if (finePointer) startLock(); });
-  pad.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && finePointer && !S.measuring) { e.preventDefault(); startLock(); } });
+  const startPad = () => {
+    if (!finePointer || S.measuring || lockPending) return;
+    if (S.session === 'idle') startSession();
+    startLock();
+  };
+  pad.addEventListener('click', startPad);
+  pad.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && finePointer && !S.measuring) { e.preventDefault(); startPad(); } });
+  $('btnUseNow').addEventListener('click', () => {
+    if (S.measuring || S.session !== 'open') return;
+    const c = A.combineRuns(S.runs);
+    if (!c.canStop) return;
+    finishSession();
+  });
   document.addEventListener('pointerlockchange', onLockChange);
   document.addEventListener('pointerlockerror', () => { if (!lockPending && !S.measuring) setStatus(t('lockErr', { err: 'pointerlockerror' })); });
   $('langBtn').addEventListener('click', () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; save(); renderAll(); });

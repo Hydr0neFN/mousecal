@@ -25,7 +25,10 @@ export const DEFAULTS = {
   stdWarnDeg: 4,
   smoothWin: null,      // null = choose from the median event interval
   dropLast: false,      // drop the final (possibly unfinished) stroke before counting
-  tailMs: 300           // analyzeTimed: samples this close to the end are discarded
+  tailMs: 300,          // analyzeTimed: samples this close to the end are discarded
+  blockMs: 2000,
+  blockMinStrokes: 3,
+  blockMinBlocks: 3
 };
 
 function opt(o) {
@@ -227,6 +230,26 @@ export function segmentStrokes(samples, options) {
 }
 
 // -------------------------------------------------------------- summarising
+// Non-overlapping time-block SE (accounts for autocorrelation across consecutive strokes).
+export function blockSe(strokes, options) {
+  if (!strokes || !strokes.length) return null;
+  const o = opt(options);
+  const t0 = strokes[0].t0;
+  const blocks = new Map();
+  for (const s of strokes) {
+    const idx = Math.floor((s.t0 - t0) / o.blockMs);
+    let b = blocks.get(idx);
+    if (!b) { b = []; blocks.set(idx, b); }
+    b.push(s.angle);
+  }
+  const medians = [];
+  for (const angles of blocks.values()) {
+    if (angles.length >= o.blockMinStrokes) medians.push(median(angles));
+  }
+  if (medians.length < o.blockMinBlocks) return null;
+  return stdev(medians) / Math.sqrt(medians.length);
+}
+
 export function confidenceLabel(se, n, minStrokes) {
   if (n < (minStrokes == null ? DEFAULTS.minStrokes : minStrokes)) return 'insufficient';
   if (se < 0.6) return 'high';
@@ -248,7 +271,7 @@ export function histogram(angles, centre, halfSpan, binDeg) {
 
 /*
  * Statistics for a list of strokes. Result:
- *   n, median, weightedMedian, mean, std, se (1.2533*std/sqrt(n)), iqr, pca,
+ *   n, median, weightedMedian, mean, std, se (max(seNaive, seBlock)), seNaive, seBlock, iqr, pca,
  *   rightMedian, leftMedian, confidence ('high'|'medium'|'low'|'insufficient'),
  *   strokes, warnings (codes: 'few-strokes', 'inconsistent', 'wrist-arc')
  * plus helpers for the UI: rightN, leftN, lrDiff, q1, q3, hist, enough, minStrokes.
@@ -258,7 +281,7 @@ export function summarize(strokes, options) {
   const angles = strokes.map((s) => s.angle);
   const n = angles.length;
   const res = {
-    n, median: null, weightedMedian: null, mean: null, std: 0, se: 0, iqr: 0, pca: null,
+    n, median: null, weightedMedian: null, mean: null, std: 0, se: 0, seNaive: 0, seBlock: null, iqr: 0, pca: null,
     rightMedian: null, leftMedian: null, rightN: 0, leftN: 0, lrDiff: null,
     q1: null, q3: null, hist: null,
     confidence: 'insufficient', strokes, warnings: [],
@@ -271,7 +294,9 @@ export function summarize(strokes, options) {
   res.weightedMedian = weightedMedianOf(angles, strokes.map((s) => s.len));
   res.mean = mean(angles);
   res.std = stdev(angles);
-  res.se = 1.2533 * res.std / Math.sqrt(n);
+  res.seNaive = 1.2533 * res.std / Math.sqrt(n);
+  res.seBlock = blockSe(strokes, o);
+  res.se = Number.isFinite(res.seBlock) ? Math.max(res.seNaive, res.seBlock) : res.seNaive;
   res.q1 = quantile(angles, 0.25);
   res.q3 = quantile(angles, 0.75);
   res.iqr = res.q3 - res.q1;
@@ -318,6 +343,50 @@ export function analyzeTimed(samples, endT, options) {
   return analyze(trimTail(samples, endT, o.tailMs), o);
 }
 
+// ------------------------------------------------------------- multi-round
+export const RUNS = { min: 3, max: 8, targetSe: 0.5 };
+
+export function combineRuns(runs) {
+  const list = runs || [];
+  const k = list.length;
+  if (!k) {
+    return { k: 0, theta: null, between: 0, within: null, se: null, spread: 0, canStop: false, done: false, atMax: false };
+  }
+  const medians = list.map((r) => r.median);
+  const theta = mean(medians);
+  const between = stdev(medians);
+  const within = Math.sqrt(mean(list.map((r) => r.se * r.se)));
+  const se = k === 1 ? list[0].se : Math.sqrt(Math.max(between * between, within * within) / k);
+  let lo = medians[0], hi = medians[0];
+  for (const m of medians) {
+    if (m < lo) lo = m;
+    if (m > hi) hi = m;
+  }
+  const spread = hi - lo;
+  const canStop = k >= RUNS.min;
+  const done = canStop && se <= RUNS.targetSe;
+  const atMax = k >= RUNS.max;
+  return { k, theta, between, within, se, spread, canStop, done, atMax };
+}
+
+export function sessionResult(runResults, options) {
+  const list = runResults || [];
+  const combined = combineRuns(list);
+  const pooledStrokes = list.flatMap((r) => r.strokes || []);
+  const res = summarize(pooledStrokes, options);
+  const runs = list.map((r) => ({ median: r.median, se: r.se, n: r.n }));
+  if (!list.length) return Object.assign(res, { runs, combined });
+  res.median = combined.theta;
+  res.se = combined.se;
+  res.confidence = confidenceLabel(res.se, res.n, res.minStrokes);
+  if (res.n) res.hist = histogram(pooledStrokes.map((s) => s.angle), res.median);
+  const minLens = list.map((r) => r.minLen).filter(Number.isFinite);
+  if (minLens.length) res.minLen = Math.min(...minLens);
+  res.runs = runs;
+  res.combined = combined;
+  return res;
+}
+
 // ------------------------------------------------------------------ verdict
 // path 'software' (Raw Accel): |theta| <= 1 deg; 'physical' (rotate the mouse): |theta| <= 2 deg.
 export const THRESHOLDS = { software: 1, physical: 2 };
@@ -328,26 +397,29 @@ export function verdict(theta, path) {
 
 // ------------------------------------------------------------ consistency
 // A gentle hint, never a gate: true when the swipes disagree enough that the number may be off.
-// se > 1 deg, spread (std) > 5 deg, fewer than 20 strokes, or right/left medians more than 4 deg apart.
-export const SHAKY = { se: 1.0, std: 5, minN: 20, lrDiff: 4 };
+// Single round: se > 1 deg, spread (std) > 5 deg, fewer than 20 strokes, or right/left medians more than 4 deg apart.
+// Session: not done, round spread > 4 deg, or right/left medians more than 4 deg apart.
+export const SHAKY = { se: 1.0, std: 5, minN: 20, lrDiff: 4, spread: 4 };
 export function isShaky(res) {
   if (!res || !Number.isFinite(res.median)) return false;
+  const lrGap = Number.isFinite(res.rightMedian) && Number.isFinite(res.leftMedian)
+    && Math.abs(res.rightMedian - res.leftMedian) > SHAKY.lrDiff;
+  if (res.combined) return !res.combined.done || res.combined.spread > SHAKY.spread || lrGap;
   if (!(res.n >= SHAKY.minN)) return true;
   if (!(res.se <= SHAKY.se) || !(res.std <= SHAKY.std)) return true;
-  if (Number.isFinite(res.rightMedian) && Number.isFinite(res.leftMedian)
-      && Math.abs(res.rightMedian - res.leftMedian) > SHAKY.lrDiff) return true;
-  return false;
+  return lrGap;
 }
 
 // ------------------------------------------------------------ raw capture export
-// samples: [{t (ms), dx, dy}]. t is written in seconds relative to the first sample; dx/dy as integers.
+// samples: [{t (ms), dx, dy, run?}]. t is written in seconds relative to the first sample; dx/dy as integers.
 export function capturesToCsv(samples, unadjusted) {
   const device = unadjusted === true ? 'browser-unadjusted' : 'browser-adjusted';
   const list = samples || [];
   const t0 = list.length ? list[0].t : 0;
-  const rows = ['t,dx,dy,device'];
+  const rows = ['t,dx,dy,device,run'];
   for (const s of list) {
-    rows.push(((s.t - t0) / 1000).toFixed(6) + ',' + Math.round(s.dx) + ',' + Math.round(s.dy) + ',' + device);
+    const run = s.run == null ? 1 : s.run;
+    rows.push(((s.t - t0) / 1000).toFixed(6) + ',' + Math.round(s.dx) + ',' + Math.round(s.dy) + ',' + device + ',' + run);
   }
   return rows.join('\n') + '\n';
 }
@@ -376,9 +448,9 @@ export function rawAccelSettings(templateJsonString, theta) {
 }
 
 const api = {
-  DEFAULTS, THRESHOLDS, fold, vecAngle, pcaAngle, median, mean, stdev, quantile, weightedMedianOf,
-  smooth, zigzag, segmentStrokes, confidenceLabel, histogram, summarize, analyze,
-  trimTail, analyzeTimed, verdict, isShaky, SHAKY, capturesToCsv, captureFilename, captureSeconds, rawAccelSettings
+  DEFAULTS, THRESHOLDS, RUNS, fold, vecAngle, pcaAngle, median, mean, stdev, quantile, weightedMedianOf,
+  smooth, zigzag, segmentStrokes, blockSe, confidenceLabel, histogram, summarize, analyze,
+  trimTail, analyzeTimed, combineRuns, sessionResult, verdict, isShaky, SHAKY, capturesToCsv, captureFilename, captureSeconds, rawAccelSettings
 };
 if (typeof window !== 'undefined') globalThis.MouseCalAnalysis = api;
 export default api;

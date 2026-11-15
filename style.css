@@ -149,13 +149,20 @@ h3 { font: 700 15px/1.4 var(--font-sans); margin: 0 0 8px; }
   position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 0; z-index: 1;
   border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--panel) 90%, transparent);
 }
-.hud-cell { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-width: 0; }
-.hud-cell:last-child { border-right: 0; }
+.hud-cell { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.hud-cell:not([hidden]) ~ .hud-cell:not([hidden]) { border-left: 1px solid var(--rule); }
 .hud-k { font: 500 11px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); }
 .hud-v { font: 600 24px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
 .hud-s { font: 400 11px/1.2 var(--font-mono); color: var(--ink-2); }
 .pad-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .status { margin: 0; font-size: 14px; color: var(--ink-2); flex: 1 1 14em; }
+.round-box {
+  margin-top: 12px; padding: 14px 16px; background: var(--panel);
+  border: 1px solid var(--ink); border-left: 4px solid var(--scale);
+}
+.round-done { margin: 0 0 6px; font: 700 16px/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
+.round-next { margin: 0; font: 500 15px/1.5 var(--font-sans); color: var(--ink); }
+.round-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* ---- buttons ---- */
 .btn {
@@ -204,6 +211,15 @@ h3 { font: 700 15px/1.4 var(--font-sans); margin: 0 0 8px; }
 
 .stats { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 10px; }
 summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.round-table {
+  width: 100%; border-collapse: collapse; margin: 10px 0 14px;
+  font: 500 14px/1.5 var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.round-table th, .round-table td {
+  padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rule-2); text-align: right;
+}
+.round-table th { font-family: var(--font-sans); font-weight: 600; color: var(--ink-2); font-size: 13px; }
+.round-table th:first-child, .round-table td:first-child { text-align: left; color: var(--ink-2); width: 2.5em; }
 .stat-list { display: grid; grid-template-columns: auto 1fr; gap: 2px 18px; margin: 8px 0 14px; font-size: 14px; }
 .stat-list dt { color: var(--ink-2); }
 .stat-list dd { margin: 0; font: 500 14px/1.6 var(--font-mono); font-variant-numeric: tabular-nums; }

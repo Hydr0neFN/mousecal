@@ -74,6 +74,15 @@ angle; the fix removes it.
 recordings), `verdict`, `isShaky`, the CSV export helpers and `rawAccelSettings`. The tests recover
 synthetic +5 / -3 / 0 degree swipes within 0.3 degrees, with noise, at 60 / 144 Hz event rates.
 
+**Repeatability.** Consecutive swipes are not independent: the hand drifts slowly, so the old error
+`1.2533 * std / sqrt(n)` was 2 to 3 times too small. The error is now the larger of that value and a time-block
+estimate (median of each 2 s block, `blockSe`). The hand also sits a little differently each time the user
+takes hold of the mouse again. So the page measures in rounds of 10 s and averages them (`combineRuns`,
+`sessionResult`). The combined error is `sqrt(max(between^2, within^2) / k)`, so three rounds that agree by
+luck do not show a tiny error. The page stops when the error is 0.5 deg or less after at least 3 rounds, or
+after 8 rounds. The user can also stop from round 3. Monte Carlo tests (drifting hand, grip offset per round)
+check that the shown error matches the real scatter.
+
 **Cause.** The sensor's x axis sits a few degrees off the hand's true horizontal. Windows adds a second
 error source: "Enhance pointer precision" is mouse acceleration, and games that read the cursor instead of
 raw input would still get it, which spoils the measurement.
@@ -197,7 +206,7 @@ Full list, including the ownership marker and the protocol: [docs/security.md](d
 | --- | --- |
 | `index.html`, `style.css` | The page. Self-contained; only Google Fonts are loaded externally. |
 | `app.js` | Pointer-lock measurement, live trail, result, re-measure, copy buttons. |
-| `analysis.js` | Pure functions (ES module, no DOM): stroke segmentation, statistics, `trimTail` / `analyzeTimed` (timed recordings), `verdict`, `isShaky`, CSV export helpers, `rawAccelSettings`. |
+| `analysis.js` | Pure functions (ES module, no DOM): stroke segmentation, statistics (`blockSe`), `trimTail` / `analyzeTimed` (timed recordings), `combineRuns` / `sessionResult` (multi-round sessions), `verdict`, `isShaky`, CSV export helpers, `rawAccelSettings`. |
 | `store.js` | Pure helpers for the per-browser convenience record (`localStorage`: language, last result, path, pending flag). It is never used to compute a rotation. |
 | `commands.js` | The **one** place the page knows its own address (`SITE_BASE`), the `.cmd` launcher text (`launcherCmd`) and the advanced PowerShell commands. |
 | `i18n.js` | All strings (zh-TW and English). |

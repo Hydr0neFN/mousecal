@@ -65,6 +65,13 @@ Raw Accel 的「Degrees of rotation」在螢幕上是順時針為正，所以要
 `trimTail` / `analyzeTimed`（計時錄製）、`verdict`、`isShaky`、CSV 匯出工具和 `rawAccelSettings`。測試能從
 +5 / -3 / 0 度的合成揮動中還原角度，誤差 0.3 度內（含雜訊，60 / 144 Hz 事件率）。
 
+**重複量的穩定度。** 前後幾次揮動會互相影響：手會慢慢飄，所以舊的誤差公式 `1.2533 * std / sqrt(n)` 會低估
+2 到 3 倍。現在的誤差是這個值和時間分段估計（每 2 秒一段取中位數，`blockSe`）兩個數字裡比較大的那個。每次重新
+握滑鼠，手的角度也會差一點，所以網頁改成每輪 10 秒、量幾輪再平均（`combineRuns`、`sessionResult`）。合併後的
+誤差是 `sqrt(max(between^2, within^2) / k)`，就算三輪剛好都很接近，也不會顯示小得離譜的誤差。誤差在 0.5 度
+以內而且至少量了 3 輪就自動停；最多量 8 輪。從第 3 輪起，使用者也可以自己按停。Monte Carlo 測試（手會飄、
+每輪握法有偏差）會檢查網頁顯示的誤差，和實際量出來的差異對不對得上。
+
 **原因。** 感應器的 x 軸比手掌真正的水平線偏了幾度。Windows 還多一個誤差來源：「增強指標的精確度」其實是
 滑鼠加速，只讀游標、不讀原始輸入的遊戲照樣會吃到，量出來的角度就歪了。
 
@@ -175,7 +182,7 @@ node tools/build-setup.mjs
 | --- | --- |
 | `index.html`, `style.css` | 網頁本體。自成一份；只有 Google Fonts 是外部載入。 |
 | `app.js` | 指標鎖定量測、即時軌跡、結果、重新量測、複製按鈕。 |
-| `analysis.js` | 純函式（ES module，不碰 DOM）：筆畫切段、統計、`trimTail` / `analyzeTimed`（計時錄製）、`verdict`、`isShaky`、CSV 匯出工具、`rawAccelSettings`。 |
+| `analysis.js` | 純函式（ES module，不碰 DOM）：筆畫切段、統計（`blockSe`）、`trimTail` / `analyzeTimed`（計時錄製）、`combineRuns` / `sessionResult`（多輪量測）、`verdict`、`isShaky`、CSV 匯出工具、`rawAccelSettings`。 |
 | `store.js` | 每個瀏覽器便利記錄的純輔助函式（`localStorage`：語言、上次結果、路徑、待處理旗標）。從不用來計算旋轉。 |
 | `commands.js` | 網頁唯一知道自己網址的地方（`SITE_BASE`）、`.cmd` 啟動檔文字（`launcherCmd`）和進階 PowerShell 指令。 |
 | `i18n.js` | 所有字串（zh-TW 和英文）。 |
