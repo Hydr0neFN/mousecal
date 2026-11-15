@@ -7,7 +7,11 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { SITE_BASE, installCommand, uninstallCommand, formatRotation, applyUrl, uninstallUrl, ONE_CLICK_MAX } from '../commands.js';
+import * as A from '../analysis.js';
 import { STRINGS } from '../i18n.js';
+import { serializeStore } from '../store.js';
+
+const { RUNS } = A;
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => readFileSync(path.join(web, f), 'utf8');
@@ -241,7 +245,7 @@ test('no pass / fail verdict wording; positive "already fixed" only; number sits
   assert.equal(STRINGS.zh.discTitle, '這個安裝程式會做什麼');
   assert.equal(STRINGS.zh.goodNow, '已經修好了 ✓');
   assert.equal(STRINGS.zh.applyAmount, '會修正 {r}°');
-  assert.equal(STRINGS.zh.applyAmountAgain, '會再補上 {r}°');
+  assert.equal(STRINGS.zh.applyAmountAgain, '會再微調 {r}°');
   const html = read('index.html'), app = read('app.js');
   assert.ok(!/verdictBox|btnFailApply|failNext/.test(html + app));
   assert.ok(html.indexOf('id="btnApply"') < html.indexOf('id="applyAmount"'));
@@ -361,4 +365,163 @@ test('multi-round session: new element ids, i18n keys, and single finishSession 
   assert.ok(/function finishSession\([\s\S]*A\.sessionResult\(S\.runs\)/.test(app));
   const endFn = /function endMeasure\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
   assert.ok(/A\.combineRuns\(S\.runs\)/.test(endFn) && !/\bsave\(\)/.test(endFn), 'intermediate rounds do not call save()');
+});
+
+test('fix section shows one card by platform, with a switch', () => {
+  const html = read('index.html'), css = read('style.css'), app = read('app.js');
+  assert.ok(html.includes('id="btnFixSwitch"') && html.includes('id="uninstallSec"') && html.includes('data-view='));
+  assert.ok(!html.includes('data-first'));
+  assert.ok(!css.includes('data-first'));
+  assert.ok(!/data-first|dataset\.first/.test(app));
+  assert.ok(app.includes('fixViewFor(') && app.includes('isWindowsUA('));
+  assert.ok(app.includes("$('pathWin').hidden") && app.includes("$('pathPhys').hidden"));
+  assert.ok(app.includes("$('advanced').hidden") && app.includes("$('uninstallSec').hidden"));
+  const keys = Object.keys(JSON.parse(serializeStore({ lang: 'zh', last: null, path: null, pendingApply: false, installed: false, view: 'win' }))).sort();
+  assert.deepEqual(keys, ['installed', 'lang', 'last', 'path', 'pendingApply']);
+  assert.ok(!/Mac/.test(STRINGS.zh.physTitle));
+  for (const lang of ['zh', 'en']) {
+    for (const k of ['switchToPhys', 'switchToWin']) {
+      assert.ok(typeof STRINGS[lang][k] === 'string' && STRINGS[lang][k].length > 0, `${lang}.${k}`);
+    }
+  }
+});
+
+test('round progress and next-step line', () => {
+  const html = read('index.html'), app = read('app.js');
+  for (const id of ['roundDots', 'roundProg', 'rdNextBox', 'rdNext', 'btnGoFix']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html lacks id=${id}`);
+  }
+  assert.ok(/id="rdNextBox"[^>]*hidden/.test(html), 'rdNextBox should start hidden');
+  assert.ok(html.includes('data-i18n="ms4"'), 'index.html lacks data-i18n="ms4"');
+  assert.ok(html.indexOf('id="roundDone"') < html.indexOf('id="roundDots"') && html.indexOf('id="roundDots"') < html.indexOf('id="roundProg"') && html.indexOf('id="roundProg"') < html.indexOf('id="roundNext"'));
+  assert.ok(html.indexOf('id="roundProg"') < html.indexOf('class="round-actions"') && html.indexOf('class="round-actions"') < html.indexOf('id="roundNext"'));
+  const btnUseNowTag = /<button[^>]*id="btnUseNow"[^>]*>/.exec(html)?.[0] ?? '';
+  assert.ok(/\bbig-cta\b/.test(btnUseNowTag) && !/\bghost\b/.test(btnUseNowTag), 'btnUseNow should have big-cta and not ghost');
+  assert.ok(html.indexOf('id="rdSentence"') < html.indexOf('id="rdNextBox"') && html.indexOf('id="rdNextBox"') < html.indexOf('id="rdConf"'));
+
+  const keys = ['ms4', 'roundProgMore', 'roundProgCan', 'roundNextMore', 'btnUseNowSe', 'nextGood', 'nextFixWin', 'nextFixPhys', 'btnGoFix'];
+  for (const lang of ['zh', 'en']) {
+    for (const k of keys) assert.ok(typeof STRINGS[lang][k] === 'string' && STRINGS[lang][k].length > 0, `${lang}.${k}`);
+  }
+  assert.ok(STRINGS.zh.ms4.includes(String(RUNS.min)));
+  assert.ok(STRINGS.en.ms4.includes(String(RUNS.min)));
+  assert.equal(STRINGS.en.applyAmountAgain, 'Will adjust by another {r} deg');
+
+  const roundFn = /function renderRoundBox\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
+  assert.ok(roundFn.includes('A.RUNS.min') && roundFn.includes('A.RUNS.max') && roundFn.includes('A.RUNS.targetSe'));
+  assert.ok(!/\b(?:3|8|0\.5)\b/.test(roundFn), 'renderRoundBox should not hardcode 3 / 8 / 0.5');
+
+  const endFn = /function endMeasure\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
+  assert.ok(!/\bsave\(\)/.test(endFn), 'endMeasure still has no save()');
+  assert.equal((app.match(/A\.sessionResult\(/g) || []).length, 1);
+
+  const goFix = /\$\('btnGoFix'\)\.addEventListener\('click',[\s\S]*?\}\);/.exec(app);
+  assert.ok(goFix, 'btnGoFix click handler missing');
+  assert.ok(!/doApply|doDownload|markPending/.test(goFix[0]), 'btnGoFix must not start a fix');
+  assert.ok(/scrollIntoView/.test(goFix[0]), 'btnGoFix scrolls to #fix');
+
+  // Behavioral check of renderRoundBox and renderResult with minimal DOM stubs
+  const mkEl = () => {
+    const classes = new Set();
+    const children = [];
+    const el = {
+      hidden: false, disabled: false, textContent: '', dataset: {}, children,
+      classList: {
+        add: (c) => classes.add(c),
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      replaceChildren: (...a) => { children.length = 0; children.push(...a); },
+      append: (...a) => { children.push(...a); },
+      querySelector: () => actionsEl
+    };
+    Object.defineProperty(el, 'className', {
+      get: () => [...classes].join(' '),
+      set: (v) => { classes.clear(); for (const c of String(v).split(/\s+/).filter(Boolean)) classes.add(c); }
+    });
+    return el;
+  };
+  let actionsEl = mkEl();
+  const els = Object.fromEntries(['roundBox', 'roundDone', 'roundDots', 'roundProg', 'roundNext', 'btnUseNow',
+    'rdSaved', 'savedCaution', 'statsBox', 'rdTheta', 'rdSe', 'rdSentence', 'rdNextBox', 'btnGoFix', 'rdNext', 'rdConf', 'roundNote', 'rdWarnings']
+    .map((id) => [id, mkEl()]));
+  const $ = (id) => els[id];
+  const doc = { createElement: () => mkEl() };
+  const t = (key, vars) => {
+    let s = STRINGS.en[key] ?? key;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+    return s;
+  };
+  const num = (v, d = 1) => (v == null || !Number.isFinite(v) ? '--' : v.toFixed(d));
+  const signed = (v, d = 1) => (v == null || !Number.isFinite(v) ? '--' : (v > 0 ? '+' : '') + v.toFixed(d));
+  const S = { session: 'open', measuring: false, runs: [], result: null, last: null, pendingApply: false };
+
+  const runRoundBox = new Function('$', 'S', 'A', 't', 'signed', 'num', 'document', roundFn + '; return renderRoundBox;')($, S, A, t, signed, num, doc);
+  S.runs = [{ median: 4.0, se: 0.8, n: 25 }];
+  runRoundBox();
+  assert.equal(els.roundDots.children.length, RUNS.min);
+  assert.deepEqual(els.roundDots.children.map((d) => d.classList.contains('on')), [true, false, false]);
+  assert.equal(els.roundProg.textContent, t('roundProgMore', { left: 2 }));
+  assert.equal(els.btnUseNow.textContent, t('btnUseNow'));
+  assert.equal(els.roundNext.textContent, t('roundNext', { k: 2 }));
+  assert.equal(actionsEl.hidden, true);
+  assert.equal(els.btnUseNow.disabled, true);
+
+  S.runs = [{ median: 4.0, se: 1.5, n: 25 }, { median: 2.0, se: 1.5, n: 25 }, { median: 3.0, se: 1.5, n: 25 }];
+  runRoundBox();
+  const c3 = A.combineRuns(S.runs);
+  assert.deepEqual(els.roundDots.children.map((d) => d.classList.contains('on')), [true, true, true]);
+  assert.equal(els.roundProg.textContent, t('roundProgCan', { target: '0.5', max: RUNS.max }));
+  assert.equal(els.btnUseNow.textContent, t('btnUseNowSe', { se: num(c3.se, 1) }));
+  assert.equal(els.roundNext.textContent, t('roundNextMore', { k: 4 }));
+  assert.equal(actionsEl.hidden, false);
+  assert.equal(els.btnUseNow.disabled, false);
+
+  const resFn = /function renderResult\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
+  let view = 'win';
+  const noop = () => {};
+  const runResult = new Function('$', 'S', 'A', 't', 'shortDate', 'isSaved', 'num', 'signed', 'fixView', 'document', 'renderDial', 'renderStats', 'renderHist', 'renderHints',
+    resFn + '; return renderResult;')($, S, A, t, () => '', () => false, num, signed, () => view, doc, noop, noop, noop, noop);
+
+  const mkRes = (median, confidence, remeasured) => ({
+    source: 'measured', remeasured,
+    res: { median, se: 0.4, n: 40, confidence, warnings: [], strokes: [], hist: null }
+  });
+  S.result = mkRes(null, 'insufficient', false);
+  runResult();
+  assert.equal(els.rdNextBox.hidden, true);
+
+  S.result = mkRes(2.0, 'insufficient', false);
+  runResult();
+  assert.equal(els.rdNextBox.hidden, true);
+
+  S.result = mkRes(0.8, 'high', true); view = 'win';
+  runResult();
+  assert.equal(els.rdNextBox.hidden, false);
+  assert.equal(els.rdNext.textContent, STRINGS.en.goodNow);
+  assert.equal(els.btnGoFix.hidden, true);
+
+  S.result = mkRes(0.8, 'high', false); view = 'win';
+  runResult();
+  assert.equal(els.rdNextBox.hidden, false);
+  assert.equal(els.rdNext.textContent, STRINGS.en.nextGood);
+  assert.equal(els.btnGoFix.hidden, true);
+
+  S.result = mkRes(1.5, 'high', false); view = 'win';
+  runResult();
+  assert.equal(els.rdNextBox.hidden, false);
+  assert.equal(els.rdNext.textContent, STRINGS.en.nextFixWin);
+  assert.equal(els.btnGoFix.hidden, false);
+
+  view = 'phys';
+  runResult();
+  assert.equal(els.rdNextBox.hidden, false);
+  assert.equal(els.rdNext.textContent, STRINGS.en.nextGood);
+  assert.equal(els.btnGoFix.hidden, true);
+
+  S.result = mkRes(3.5, 'high', true); view = 'phys';
+  runResult();
+  assert.equal(els.rdNextBox.hidden, false);
+  assert.equal(els.rdNext.textContent, STRINGS.en.nextFixPhys);
+  assert.equal(els.btnGoFix.hidden, false);
 });

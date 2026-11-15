@@ -46,6 +46,7 @@
           <li data-i18n="ms1"></li>
           <li data-i18n="ms2"></li>
           <li data-i18n="ms3"></li>
+          <li data-i18n="ms4"></li>
         </ol>
         <div id="modeBanner" class="mode-banner" hidden></div>
         <p id="touchNotice" class="notice" role="note" hidden data-i18n="touchNotice"></p>
@@ -70,11 +71,13 @@
         </div>
         <div id="roundBox" class="round-box" hidden>
           <p id="roundDone" class="round-done"></p>
+          <div id="roundDots" class="round-dots" aria-hidden="true"></div>
+          <p id="roundProg" class="round-prog"></p>
+          <div class="round-actions">
+            <button id="btnUseNow" class="btn accent big-cta" type="button" data-i18n="btnUseNow" disabled></button>
+          </div>
           <p id="roundNext" class="round-next"></p>
           <p class="small-note" data-i18n="roundWhy"></p>
-          <div class="round-actions">
-            <button id="btnUseNow" class="btn small ghost" type="button" data-i18n="btnUseNow" disabled></button>
-          </div>
         </div>
         <p id="accelWarn" class="notice warn" role="note" hidden data-i18n="accelWarn"></p>
       </div>
@@ -93,6 +96,10 @@
         <p id="savedCaution" class="small-note" hidden data-i18n="savedCaution"></p>
         <p class="readout"><span id="rdTheta" class="rd-theta">--</span><span id="rdSe" class="rd-se"></span></p>
         <p id="rdSentence" class="sentence"></p>
+        <div id="rdNextBox" class="rd-next" hidden>
+          <p id="rdNext"></p>
+          <button id="btnGoFix" class="btn small accent" type="button" data-i18n="btnGoFix"></button>
+        </div>
         <p id="rdConf" class="conf"></p>
         <p id="roundNote" class="small-note" hidden></p>
         <p id="rdSmall" class="small-note" data-i18n="smallNote"></p>
@@ -145,7 +152,7 @@
   </section>
 
   <!-- 03 FIX -->
-  <section class="block" id="fix" aria-labelledby="h-fix" data-first="win" hidden>
+  <section class="block" id="fix" aria-labelledby="h-fix" data-view="win" hidden>
     <p class="eyebrow"><span class="idx">03</span> <span id="h-fix" data-i18n="secFix"></span></p>
     <div class="paths">
 
@@ -266,6 +273,7 @@
       </article>
 
     </div>
+    <p class="fix-switch"><button id="btnFixSwitch" class="linkbtn" type="button"></button></p>
   </section>
 
   <!-- ADVANCED -->
@@ -309,7 +317,7 @@
 </div>
 
 <footer class="foot">
-  <section class="uninstall" aria-labelledby="h-un">
+  <section class="uninstall" id="uninstallSec" aria-labelledby="h-un">
     <h3 id="h-un" data-i18n="unTitle"></h3>
     <label class="check"><input type="checkbox" id="unRestoreEpp" checked> <span data-i18n="unRestoreEpp"></span></label>
     <div class="adv-actions">

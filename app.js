@@ -2,7 +2,7 @@
 import * as A from './analysis.js';
 import { SETTINGS_TEMPLATE } from './settings-template.js';
 import { STRINGS } from './i18n.js';
-import { normalizeStore, serializeStore, verdictPath, shortDate, installedAfter } from './store.js';
+import { normalizeStore, serializeStore, verdictPath, shortDate, installedAfter, isWindowsUA, fixViewFor } from './store.js';
 import { installCommand, uninstallCommand, applyUrl, uninstallUrl, formatRotation, ONE_CLICK_MAX, launcherCmd, launcherFilename } from './commands.js';
 import { SETUP_SHA256 } from './setup-hash.js';
 
@@ -18,6 +18,7 @@ const S = {
   result: null,            // { res, source: 'measured', remeasured } - only real, valid measurements
   mode: 'measure',         // 'measure' | 'remeasure'
   path: null,              // 'software' | 'physical' | null (unknown)
+  view: null,              // 'win' | 'phys' | null (switch-link override, memory only)
   before: null,            // { theta } what the re-measure is compared with
   last: null,              // { theta, se, n, runs, at } last valid measurement (per-browser convenience only)
   pendingApply: false,     // the user started a fix and has not re-measured yet
@@ -39,6 +40,7 @@ const S = {
 };
 let timers = { stop: 0, live: 0, raf: 0 };
 let lockPending = false;
+let isWin = false;
 const REMEASURE_BTNS = ['btnRemeasureWin', 'btnRemeasurePhys', 'btnBar', 'btnWelcome', 'btnShaky'];
 
 // ---------------------------------------------------------------- storage
@@ -240,6 +242,19 @@ function renderResult() {
   else if (Math.abs(th) < 0.05) sentence = t('sentenceFlat');
   else sentence = t(th > 0 ? 'sentenceUp' : 'sentenceDown', { a: num(Math.abs(th)) });
   $('rdSentence').textContent = sentence;
+  const nextBox = $('rdNextBox'), nextBtn = $('btnGoFix'), nextText = $('rdNext');
+  if (th == null || res.confidence === 'insufficient') {
+    nextBox.hidden = true;
+    nextText.textContent = '';
+    nextBtn.hidden = true;
+  } else {
+    const v = fixView();
+    const p = v === 'phys' ? 'physical' : 'software';
+    const good = A.verdict(th, p) === 'pass';
+    nextBox.hidden = false;
+    nextBtn.hidden = good;
+    nextText.textContent = t(good ? (r.remeasured ? 'goodNow' : 'nextGood') : (v === 'phys' ? 'nextFixPhys' : 'nextFixWin'));
+  }
   const conf = $('rdConf');
   conf.dataset.level = res.confidence;
   conf.textContent = res.confidence === 'insufficient'
@@ -413,14 +428,42 @@ function renderRoundBox() {
     theta: signed(c.theta, 1),
     se: num(c.se, 1)
   });
-  $('roundNext').textContent = t('roundNext', { k: c.k + 1 });
+  const dots = $('roundDots');
+  dots.replaceChildren();
+  for (let i = 0; i < A.RUNS.min; i++) {
+    const d = document.createElement('span');
+    d.className = 'round-dot';
+    d.classList.toggle('on', i < Math.min(c.k, A.RUNS.min));
+    dots.append(d);
+  }
+  $('roundProg').textContent = c.k < A.RUNS.min
+    ? t('roundProgMore', { left: A.RUNS.min - c.k })
+    : t('roundProgCan', { target: num(A.RUNS.targetSe, 1), max: A.RUNS.max });
+  $('roundNext').textContent = t(c.canStop ? 'roundNextMore' : 'roundNext', { k: c.k + 1 });
+  $('btnUseNow').textContent = c.canStop ? t('btnUseNowSe', { se: num(c.se, 1) }) : t('btnUseNow');
+  box.querySelector('.round-actions').hidden = !c.canStop;
   $('btnUseNow').disabled = !c.canStop || S.measuring;
+}
+
+function fixView() {
+  return fixViewFor({ isWin, path: S.path, override: S.view });
+}
+
+function renderFixView() {
+  const v = fixView();
+  $('fix').dataset.view = v;
+  $('pathWin').hidden = v !== 'win';
+  $('pathPhys').hidden = v !== 'phys';
+  $('btnFixSwitch').textContent = t(v === 'win' ? 'switchToPhys' : 'switchToWin');
+  $('advanced').hidden = !S.result || v === 'phys';
+  $('uninstallSec').hidden = !isWin && v === 'phys';
 }
 
 function renderAll() {
   applyI18n();
   const has = !!S.result;
   for (const id of ['result', 'fix', 'advanced']) $(id).hidden = !has;
+  renderFixView();
   renderWelcome();
   renderBar();
   renderSteps();
@@ -894,7 +937,7 @@ function restartFresh() {
   clearStore();
   clearSession();
   S.capture = null;
-  S.last = null; S.path = null; S.pendingApply = false; S.installed = false;
+  S.last = null; S.path = null; S.view = null; S.pendingApply = false; S.installed = false;
   S.before = null; S.result = null; S.mode = 'measure';
   renderAll();
 }
@@ -924,8 +967,7 @@ function init() {
   // and sees that result again (marked as last time's), so the fix works without measuring first
   if (S.last) { S.mode = 'remeasure'; S.before = { theta: S.last.theta }; S.result = savedResult(S.last); }
 
-  const isWin = /Windows/i.test(navigator.userAgent) || (navigator.userAgentData && navigator.userAgentData.platform === 'Windows');
-  $('fix').dataset.first = isWin ? 'win' : 'phys';
+  isWin = isWindowsUA(navigator.userAgent, navigator.userAgentData && navigator.userAgentData.platform);
 
   const finePointer = !window.matchMedia || window.matchMedia('(any-pointer: fine)').matches;
   S.finePointer = finePointer;
@@ -977,6 +1019,15 @@ function init() {
     if (ok) markPending('software');
   });
   $('btnPickPhys').addEventListener('click', () => { markPending('physical'); say($('physPickMsg'), 'physPicked'); });
+  $('btnGoFix').addEventListener('click', () => {
+    const target = $('fix');
+    if (target && target.scrollIntoView) target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  });
+  $('btnFixSwitch').addEventListener('click', () => {
+    if (S.measuring) return;
+    S.view = fixView() === 'win' ? 'phys' : 'win';
+    renderAll();
+  });
   $('btnRemeasureWin').addEventListener('click', () => startRemeasure('software'));
   $('btnRemeasurePhys').addEventListener('click', () => startRemeasure('physical'));
   $('btnCopyJson').addEventListener('click', () => copyText($('jsonOut').value, $('jsonOut'), $('copyJsonMsg')));

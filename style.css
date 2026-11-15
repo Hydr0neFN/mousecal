@@ -161,8 +161,12 @@ h3 { font: 700 15px/1.4 var(--font-sans); margin: 0 0 8px; }
   border: 1px solid var(--ink); border-left: 4px solid var(--scale);
 }
 .round-done { margin: 0 0 6px; font: 700 16px/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
+.round-dots { display: flex; gap: 6px; align-items: center; margin: 6px 0 8px; }
+.round-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--scale); background: transparent; }
+.round-dot.on { background: var(--scale); }
+.round-prog { margin: 0 0 6px; font: 500 14px/1.5 var(--font-sans); color: var(--ink); }
 .round-next { margin: 0; font: 500 15px/1.5 var(--font-sans); color: var(--ink); }
-.round-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.round-actions { margin: 10px 0 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* ---- buttons ---- */
 .btn {
@@ -175,6 +179,7 @@ h3 { font: 700 15px/1.4 var(--font-sans); margin: 0 0 8px; }
 .btn.ghost { background: transparent; color: var(--ink); }
 .btn.ghost:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .btn.big { font-size: 20px; padding: 16px 26px; }
+.btn.big-cta { font-size: 17px; padding: 12px 22px; white-space: normal; max-width: 100%; }
 .btn.accent { background: var(--needle); border-color: var(--needle); color: #fff; }
 .btn.accent:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
 .copy-msg { margin: 6px 0 0; min-height: 1.5em; font: 500 14px/1.5 var(--font-mono); color: var(--pass); }
@@ -188,6 +193,8 @@ h3 { font: 700 15px/1.4 var(--font-sans); margin: 0 0 8px; }
 .rd-theta { font: 600 clamp(56px, 11vw, 96px)/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--needle); }
 .rd-se { font: 500 clamp(22px, 4vw, 34px)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .sentence { font: 700 22px/1.35 var(--font-sans); margin: 0 0 8px; }
+.rd-next { margin: 10px 0 12px; padding: 10px 14px; border-left: 4px solid var(--needle); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.rd-next p { margin: 0; flex: 1 1 200px; font: 700 15px/1.45 var(--font-sans); }
 .conf { margin: 0 0 6px; font: 500 14px/1.4 var(--font-mono); }
 .conf::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; background: var(--ink-2); }
 .conf[data-level="high"]::before { background: var(--pass); }
@@ -227,12 +234,9 @@ summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 #hist { width: 100%; max-width: 480px; height: auto; display: block; }
 
 /* ---- fix ---- */
-.paths { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0; }
-#fix[data-first="phys"] .path-phys { order: -1; }
-.path { padding: 0 32px 28px 0; }
-.path + .path { padding: 0 0 28px 32px; border-left: 1px solid var(--rule); }
-#fix[data-first="phys"] .path-phys { padding: 0 32px 28px 0; border-left: 0; }
-#fix[data-first="phys"] .path-win { padding: 0 0 28px 32px; border-left: 1px solid var(--rule); }
+.paths { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 720px; }
+.path { padding: 0 0 20px 0; min-width: 0; }
+.fix-switch { margin: 0 0 20px; max-width: 720px; }
 .path-head { margin-bottom: 14px; }
 .path-sub { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
 .big-steps { list-style: none; margin: 0; padding: 0; counter-reset: bs; }
@@ -286,11 +290,7 @@ svg text { font-family: var(--font-mono); }
 
 /* ---- responsive ---- */
 @media (max-width: 860px) {
-  .measure-grid, .result-grid, .paths { grid-template-columns: minmax(0, 1fr); }
-  .path, .path + .path, #fix[data-first="phys"] .path-phys, #fix[data-first="phys"] .path-win { padding: 0 0 24px 0; border-left: 0; }
-  .path + .path { border-top: 1px solid var(--rule); padding-top: 24px; }
-  #fix[data-first="phys"] .path-win { border-top: 1px solid var(--rule); padding-top: 24px; }
-  #fix[data-first="phys"] .path-phys + .path-win { border-top: 1px solid var(--rule); }
+  .measure-grid, .result-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   main, .top-inner, .foot { padding-left: 14px; padding-right: 14px; }

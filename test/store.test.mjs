@@ -1,7 +1,7 @@
 // Pure helpers for the per-browser record. Run: node --test test/store.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeStore, serializeStore, verdictPath, shortDate, installedAfter } from '../store.js';
+import { normalizeStore, serializeStore, verdictPath, shortDate, installedAfter, isWindowsUA, fixViewFor } from '../store.js';
 
 test('normalizeStore: garbage in, clean record out', () => {
   const empty = { lang: null, last: null, path: null, pendingApply: false, installed: false };
@@ -57,4 +57,31 @@ test('installedAfter: only a passing software re-measure sets it, and it never u
   assert.equal(installedAfter(false, { remeasured: true, path: 'physical', pass: true }), false);
   assert.equal(installedAfter(false, { remeasured: false, path: 'software', pass: true }), false);
   assert.equal(installedAfter(true, { remeasured: true, path: 'software', pass: false }), true);
+});
+
+test('isWindowsUA detects Windows from userAgent or userAgentData.platform', () => {
+  assert.equal(isWindowsUA('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), true);
+  assert.equal(isWindowsUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15'), false);
+  assert.equal(isWindowsUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), false);
+  assert.equal(isWindowsUA('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), false);
+  assert.equal(isWindowsUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'), false);
+  assert.equal(isWindowsUA(''), false);
+  assert.equal(isWindowsUA(undefined), false);
+  assert.equal(isWindowsUA('', 'Windows'), true);
+  assert.equal(isWindowsUA('', 'macOS'), false);
+});
+
+test('fixViewFor follows override, platform, and path rules', () => {
+  for (const isWin of [true, false]) {
+    for (const p of [null, 'software', 'physical']) {
+      assert.equal(fixViewFor({ isWin, path: p, override: 'win' }), 'win');
+      assert.equal(fixViewFor({ isWin, path: p, override: 'phys' }), 'phys');
+    }
+  }
+  for (const p of [null, 'software', 'physical']) {
+    assert.equal(fixViewFor({ isWin: false, path: p, override: null }), 'phys');
+  }
+  assert.equal(fixViewFor({ isWin: true, path: 'physical', override: null }), 'phys');
+  assert.equal(fixViewFor({ isWin: true, path: 'software', override: null }), 'win');
+  assert.equal(fixViewFor({ isWin: true, path: null, override: null }), 'win');
 });

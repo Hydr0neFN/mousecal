@@ -51,3 +51,17 @@ export function installedAfter(prev, { remeasured, path, pass }) {
   if (remeasured && path === 'software' && pass) return true;
   return prev === true;
 }
+
+// True when the browser reports Windows. ua = navigator.userAgent, platform = userAgentData.platform.
+export function isWindowsUA(ua, platform) {
+  return (typeof platform === 'string' && platform.toLowerCase() === 'windows')
+    || (typeof ua === 'string' && /Windows/i.test(ua));
+}
+
+// Which fix card to show: 'win' | 'phys'.
+// override: 'win' | 'phys' | null (the switch link, this page load only).
+export function fixViewFor({ isWin, path, override } = {}) {
+  if (override === 'win' || override === 'phys') return override;
+  if (!isWin) return 'phys';
+  return path === 'physical' ? 'phys' : 'win';
+}
