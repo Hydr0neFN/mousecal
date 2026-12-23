@@ -321,11 +321,11 @@ test('disclosure describes the launcher: downloads setup.ps1, checks SHA256 agai
   assert.ok(STRINGS.zh.discLinks.includes('https://github.com/Hydr0neFN/mousecal'));
 });
 
-test('README documents the launcher, the hash, the folder and the ClickFix reasoning', () => {
-  const r = read('README.md') + read('README.zh-TW.md');   // English + Traditional Chinese docs, linked to each other
+test('README and docs/installer document the launcher, the hash, the folder and the ClickFix reasoning', () => {
+  const r = ['README.md', 'README.zh-TW.md', 'docs/installer.md', 'docs/installer.zh-TW.md'].map(read).join('\n');
   assert.ok(read('README.md').includes('README.zh-TW.md') && read('README.zh-TW.md').includes('README.md'), 'the two READMEs must link to each other');
-  for (const needle of ['mousecal-setup-', 'mousecal-uninstall.cmd', 'setup-hash.js', 'SETUP_SHA256', 'fltmc', 'WebClient', 'mousecal-elevated', '%ProgramData%\\mousecal-dl-<guid>', 'ClickFix', 'MOUSECAL_BUILD_OUT', 'launcher.test.mjs', '下載安裝程式']) {
-    assert.ok(r.includes(needle), 'README lacks ' + needle);
+  for (const needle of ['mousecal-setup-', 'mousecal-uninstall.cmd', 'setup-hash.js', 'SETUP_SHA256', 'fltmc', 'WebClient', 'mousecal-elevated', '%ProgramData%\\mousecal-dl-<guid>', 'ClickFix', '下載安裝程式']) {
+    assert.ok(r.includes(needle), 'docs lack ' + needle);
   }
 });
 

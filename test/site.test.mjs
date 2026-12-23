@@ -184,21 +184,21 @@ test('setup.ps1 carries the handler: link validation before any command line, on
   assert.ok(/-Verb RunAs/.test(ps1[1]) && /MOUSECAL_NO_MAIN/.test(ps1[1]));
 });
 
-test('README documents the protocol, its limits and how uninstall removes it', () => {
-  const r = read('README.md');
+test('docs/one-click-link documents the protocol, its limits and how uninstall removes it', () => {
+  const r = read('docs/one-click-link.md');
   for (const needle of ['mousecal://', 'mousecal://apply?m=', 'mousecal://uninstall', 'handler.vbs', 'handler.ps1', 'HKLM\\SOFTWARE\\Classes\\mousecal', 'handler.log']) {
-    assert.ok(r.includes(needle), 'README lacks ' + needle);
+    assert.ok(r.includes(needle), 'docs/one-click-link.md lacks ' + needle);
   }
 });
 
-test('README: node test glob, VBScript deprecation + copy-command fallback, per-user handler log, lock and ACL notes', () => {
-  const r = read('README.md');
-  assert.ok(r.includes('node --test test/*.mjs'), 'test glob missing');
-  assert.ok(!r.includes('node --test test/analysis.test.mjs test/site.test.mjs'), 'old explicit test list still there');
+test('docs: node test glob, VBScript deprecation + copy-command fallback, per-user handler log, lock and ACL notes', () => {
+  const readme = read('README.md'), r = read('docs/one-click-link.md'), installer = read('docs/installer.md');
+  assert.ok(readme.includes('node --test test/*.mjs'), 'test glob missing');
+  assert.ok(!readme.includes('node --test test/analysis.test.mjs test/site.test.mjs'), 'old explicit test list still there');
   assert.match(r, /VBScript[\s\S]{0,200}deprecated/);
   assert.match(r, /copy-command method[\s\S]{0,200}neither the handler nor VBScript/);
   assert.ok(r.includes('%LOCALAPPDATA%\\mousecal\\handler.log') && !r.includes('%ProgramData%\\mousecal\\handler.log'), 'handler log location');
-  assert.ok(r.includes('Global\\mousecal-setup') && r.includes('.staging\\<guid>'), 'mutex / staging notes');
+  assert.ok(installer.includes('Global\\mousecal-setup') && installer.includes('.staging\\<guid>'), 'mutex / staging notes');
 });
 
 test('example result is gone; result / fix stay hidden until a real measurement', () => {
