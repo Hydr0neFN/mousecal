@@ -67,11 +67,7 @@ node tools/build-setup.mjs     # regenerates setup.ps1, settings-template.js, se
 powershell -NoProfile -ExecutionPolicy Bypass -File test\setup.test.ps1   # Windows
 ```
 
-`tools/setup.src.ps1` is the source of `setup.ps1`; do not edit the generated files. The site runs on Cloudflare Workers static assets (`.assetsignore` keeps `test/` and `tools/` out, `_headers` serves `setup.ps1` as plain text):
-
-```jsonc
-{ "name": "mousecal", "compatibility_date": "2026-10-01", "assets": { "directory": "." } }
-```
+`tools/setup.src.ps1` is the source of `setup.ps1`; do not edit the generated files. The site runs on Cloudflare Pages (project `mousecal`). To deploy, copy `index.html`, `style.css`, the web modules (`*.js`), `setup.ps1`, `_headers` and `fonts/` into `dist/`, then run `npx wrangler pages deploy dist --project-name mousecal`. `_headers` serves `setup.ps1` as plain text.
 
 **Forking:** change `SITE_BASE` in `commands.js` and `$SiteBase` near the top of `tools/setup.src.ps1`, then rebuild. `test/site.test.mjs` checks that the two agree and that the Win+R command stays under 259 characters.
 
