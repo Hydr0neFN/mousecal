@@ -75,4 +75,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File test\setup.test.ps1   # Wind
 
 **Forking:** change `SITE_BASE` in `commands.js` and `$SiteBase` near the top of `tools/setup.src.ps1`, then rebuild. `test/site.test.mjs` checks that the two agree and that the Win+R command stays under 259 characters.
 
-MIT licensed, see [LICENSE](LICENSE). By [Hydr0neFN](https://github.com/Hydr0neFN).
+Apache-2.0 licensed, see [LICENSE](LICENSE). By [Hydr0neFN](https://github.com/Hydr0neFN). Versions before this change stay available under MIT.

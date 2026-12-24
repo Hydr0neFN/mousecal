@@ -2,6 +2,7 @@ test
 tools
 README.md
 LICENSE
+NOTICE
 package.json
 .gitignore
 .assetsignore
