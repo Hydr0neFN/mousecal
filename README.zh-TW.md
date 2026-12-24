@@ -75,4 +75,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File test\setup.test.ps1   # Wind
 
 **要 fork：** 改 `commands.js` 的 `SITE_BASE` 和 `tools/setup.src.ps1` 上方的 `$SiteBase`，再重新建置。`test/site.test.mjs` 會檢查兩邊一致，以及 Win+R 指令沒超過 259 個字元。
 
-授權 MIT，見 [LICENSE](LICENSE)。作者 [Hydr0neFN](https://github.com/Hydr0neFN)。
+授權 Apache-2.0，見 [LICENSE](LICENSE)。作者 [Hydr0neFN](https://github.com/Hydr0neFN)。此次變更之前的版本仍可依 MIT 授權使用。
