@@ -67,11 +67,7 @@ node tools/build-setup.mjs     # 重新產生 setup.ps1、settings-template.js�
 powershell -NoProfile -ExecutionPolicy Bypass -File test\setup.test.ps1   # Windows
 ```
 
-`setup.ps1` 的原始碼是 `tools/setup.src.ps1`，產生出來的檔案不要手改。網站放在 Cloudflare Workers 靜態資源上（`.assetsignore` 排除 `test/`、`tools/`，`_headers` 讓 `setup.ps1` 以純文字提供）：
-
-```jsonc
-{ "name": "mousecal", "compatibility_date": "2026-10-01", "assets": { "directory": "." } }
-```
+`setup.ps1` 的原始碼是 `tools/setup.src.ps1`，產生出來的檔案不要手改。網站放在 Cloudflare Pages（專案名稱 `mousecal`）。部署時把 `index.html`、`style.css`、網頁模組（`*.js`）、`setup.ps1`、`_headers` 和 `fonts/` 複製到 `dist/`，再跑 `npx wrangler pages deploy dist --project-name mousecal`。`_headers` 的作用是讓 `setup.ps1` 用純文字格式回傳。
 
 **要 fork：** 改 `commands.js` 的 `SITE_BASE` 和 `tools/setup.src.ps1` 上方的 `$SiteBase`，再重新建置。`test/site.test.mjs` 會檢查兩邊一致，以及 Win+R 指令沒超過 259 個字元。
 
